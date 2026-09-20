@@ -8,22 +8,28 @@ module ::WbBotModelFallback
   module Notice
     TIME_ZONE = "Europe/Moscow"
 
+    # Возвращает, какое событие произошло: :switch, :reminder, :return или nil. Событие есть и тогда,
+    # когда текст плашки пуст: администратор мог его стереть, а в журнал писать всё равно нужно.
     def self.add(reply, selector, switched:)
       return if !reply.is_a?(Post) || !reply.persisted? || reply.raw.blank?
       return if selector.author.nil?
 
+      kind = nil
       text =
         if switched
           if selector.take_switch_notice!
+            kind = :switch
             switch_text(selector)
           elsif SiteSetting.wb_bot_model_fallback_notice_reminder.present? &&
                 selector.take_reminder!
+            kind = :reminder
             render(SiteSetting.wb_bot_model_fallback_notice_reminder, selector)
           end
         elsif selector.take_return_notice!
+          kind = :return
           SiteSetting.wb_bot_model_fallback_notice_return
         end
-      return if text.blank?
+      return kind if text.blank?
 
       quoted = text.strip.gsub(/\r?\n/, "\n> ")
       reply.revise(
@@ -32,8 +38,10 @@ module ::WbBotModelFallback
         skip_validations: true,
         skip_revision: true,
       )
+      kind
     rescue StandardError => e
       Rails.logger.warn("[wb-bot-model-fallback] notice failed for post #{reply&.id}: #{e.message}")
+      nil
     end
 
     def self.switch_text(selector)

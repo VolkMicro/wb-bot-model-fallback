@@ -23,16 +23,27 @@ module ::WbBotModelFallback
             agent: original_bot.agent,
             model: target,
           )
-        Rails.logger.info(
-          "[wb-bot-model-fallback] topic=#{post.topic_id} post=#{post.id} user=#{post.user_id} " \
-            "answers=#{selector.primary_answers_in_window} " \
-            "threshold=#{SiteSetting.wb_bot_model_fallback_daily_answers} " \
-            "until_ttl=#{selector.latch_ttl}s model #{original_bot.model.id} -> #{target.id}",
-        )
       end
 
       reply = ForeignReasoning.with_model(@bot&.model&.id) { super }
-      Notice.add(reply, selector, switched: target.present?)
+      notice = Notice.add(reply, selector, switched: target.present?)
+
+      # В журнал идут только события: переход на облегчённую версию и возврат на основную. Раньше
+      # строка писалась на каждый ответ запасной модели — за сутки это десятки строк на пятерых.
+      if selector.switched?
+        Rails.logger.info(
+          "[wb-bot-model-fallback] event=switch topic=#{post.topic_id} post=#{post.id} " \
+            "user=#{post.user_id} answers=#{selector.primary_answers_in_window} " \
+            "threshold=#{SiteSetting.wb_bot_model_fallback_daily_answers} " \
+            "until_ttl=#{selector.latch_ttl}s model #{original_bot.model.id} -> #{target.id}",
+        )
+      elsif notice == :return
+        Rails.logger.info(
+          "[wb-bot-model-fallback] event=return topic=#{post.topic_id} post=#{post.id} " \
+            "user=#{post.user_id} model=#{@bot&.model&.id}",
+        )
+      end
+
       reply
     ensure
       @bot = original_bot if original_bot

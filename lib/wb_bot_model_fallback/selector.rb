@@ -67,12 +67,17 @@ module ::WbBotModelFallback
       return target if latched?
       return nil if primary_answers_in_window < SiteSetting.wb_bot_model_fallback_daily_answers
 
-      latch!
+      @switched = latch!
       target
     end
 
     def latched?
       Discourse.redis.exists?(self.class.latch_key(author.id))
+    end
+
+    # Этот ответ — сам момент перехода: срок поставлен только что, а не идёт с прошлого раза.
+    def switched?
+      !!@switched
     end
 
     # Сообщение «перешёл на облегчённую версию» ещё не показано: снимаем флаг, если он был.
@@ -153,7 +158,7 @@ module ::WbBotModelFallback
           ex: seconds,
           nx: true,
         )
-      return if !set
+      return false if !set
 
       Discourse.redis.set(self.class.switch_notice_key(author.id), 1, ex: seconds)
       Discourse.redis.set(
@@ -161,6 +166,7 @@ module ::WbBotModelFallback
         1,
         ex: seconds + RETURN_NOTICE_GRACE.to_i,
       )
+      true
     end
   end
 end

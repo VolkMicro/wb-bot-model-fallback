@@ -192,6 +192,36 @@ RSpec.describe WbBotModelFallback::PlaygroundExtension do
     expect(reply.raw).to eq("Ответ")
   end
 
+  it "logs the switch once, not every answer of the lighter version" do
+    lines = []
+    allow(Rails.logger).to receive(:info) { |line| lines << line.to_s }
+    log_answers(3)
+    reply_to(question)
+    reply_to(question)
+
+    events = lines.grep(/\[wb-bot-model-fallback\]/)
+    expect(events.size).to eq(1)
+    expect(events.first).to include(
+      "event=switch",
+      "threshold=3",
+      "model #{primary.id} -> #{fallback.id}",
+    )
+  end
+
+  it "logs the return to the main version" do
+    lines = []
+    allow(Rails.logger).to receive(:info) { |line| lines << line.to_s }
+    log_answers(3)
+    reply_to(question)
+    Discourse.redis.del(WbBotModelFallback::Selector.latch_key(user.id))
+    AiApiAuditLog.update_all("created_at = created_at - interval '25 hours'")
+    reply_to(question)
+    reply_to(question)
+
+    events = lines.grep(/\[wb-bot-model-fallback\]/)
+    expect(events.map { |line| line[/event=\w+/] }).to eq(%w[event=switch event=return])
+  end
+
   it "changes nothing when the plugin is disabled" do
     SiteSetting.wb_bot_model_fallback_enabled = false
     log_answers(10)
